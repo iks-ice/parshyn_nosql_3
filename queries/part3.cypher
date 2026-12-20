@@ -73,3 +73,77 @@ RETURN g.name AS genre,
        round(avgRating, 2) AS avgRating,
        ratingsCount,
        moviesCount;
+
+// Query 5. User-based collaborative filtering
+
+MATCH (u:User {userId: 1})-[r1:RATED]->(m:Movie)
+      <-[r2:RATED]-(similar:User)
+
+WHERE r1.rating >= 4
+  AND r2.rating >= 4
+  AND u <> similar
+
+WITH u, similar, count(DISTINCT m) AS similarity
+
+ORDER BY similarity DESC, similar.userId ASC
+LIMIT 20
+
+MATCH (similar)-[r3:RATED]->(rec:Movie)
+
+WHERE r3.rating >= 4
+  AND NOT EXISTS {
+      MATCH (u)-[:RATED]->(rec)
+  }
+
+WITH rec,
+     count(DISTINCT similar) AS recommendedBy,
+     avg(r3.rating) AS avgRating,
+     sum(similarity * r3.rating) * 1.0 /
+         sum(similarity) AS weightedRating
+
+ORDER BY weightedRating DESC,
+         recommendedBy DESC,
+         rec.movieId ASC
+
+RETURN rec.movieId AS movieId,
+       rec.title AS title,
+       rec.year AS year,
+       recommendedBy,
+       round(avgRating, 2) AS avgRating,
+       round(weightedRating, 2) AS weightedRating
+
+LIMIT 10;
+
+// Query 6. Shortest path between two users
+
+MATCH (u1:User {userId: 1}),
+      (u2:User {userId: 2})
+
+MATCH p = shortestPath(
+    (u1)-[:RATED*]-(u2)
+)
+
+RETURN p,
+       length(p) AS pathLength;
+
+
+// Query 6.1. Detailed shortest path information
+
+MATCH (u1:User {userId: 1}),
+      (u2:User {userId: 2})
+
+MATCH p = shortestPath(
+    (u1)-[:RATED*]-(u2)
+)
+
+RETURN length(p) AS pathLength,
+       [n IN nodes(p) |
+           CASE
+               WHEN n:User
+               THEN 'User ' + toString(n.userId)
+               ELSE n.title
+           END
+       ] AS pathNodes,
+       [r IN relationships(p) |
+           r.rating
+       ] AS ratings;
