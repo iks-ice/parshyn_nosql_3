@@ -69,3 +69,89 @@
 - HAS_GENRE — зв'язок між фільмом та його жанром.
 
 Така структура дозволяє природно моделювати зв'язки many-to-many та виконувати багатокрокові обходи графа, необхідні для рекомендаційної систем
+
+## Частина 2. Завантаження даних
+
+### 2.1. Підготовка датасету
+
+Оригінальні файли MovieLens 1M використовують роздільник `::` та кодування Latin-1. Для підготовки даних до імпорту в Neo4j було розроблено Python-скрипт `convert.py`.
+
+Скрипт виконує такі операції:
+
+- конвертація DAT-файлів у CSV;
+- перетворення кодування Latin-1 у UTF-8;
+- виділення року випуску фільму з його назви за допомогою регулярного виразу;
+- видалення поштового індексу користувача;
+- перевірка допустимого діапазону оцінок;
+- перевірка кількості конвертованих записів;
+- обробка помилок із зазначенням файлу та номера рядка.
+
+Для конвертації використовується стандартна бібліотека Python: `csv`, `re` та `pathlib`.
+
+Обробка файлів виконується потоково, рядок за рядком, що дозволяє уникнути завантаження всього датасету в оперативну пам'ять.
+
+Жанри залишаються у CSV у вигляді рядка з роздільником `|`. Створення окремих вузлів Genre та зв'язків HAS_GENRE виконується на етапі імпорту в Neo4j.
+
+Для запуску конвертації:
+
+```bash
+python3 convert.py
+```
+
+Очікувана кількість записів:
+
+| Файл | Кількість записів |
+|---|---:|
+| movies.csv | 3 883 |
+| users.csv | 6 040 |
+| ratings.csv | 1 000 209 |
+
+Підготовлені CSV-файли зберігаються в директорії `import/`, яка підключена до Docker-контейнера Neo4j через bind mount.
+
+## 3. Cypher Queries
+
+This section demonstrates Cypher queries of different complexity, from basic filtering and aggregation to collaborative filtering and graph traversal.
+
+All queries are available in [`queries/part3.cypher`](queries/part3.cypher).
+
+### 3.1. Thriller movies with an average rating above 4.0
+
+The query finds movies connected to the Thriller genre, calculates their average rating and total number of ratings, and filters movies with an average rating above 4.0.
+
+The `WITH` clause performs aggregation by movie, while `WHERE` filters the aggregated results. The results are sorted by average rating and rating count.
+
+![Thriller movies](screenshots/09_query1_thrillers.png)
+
+### 3.2. Users who rated more than 50 movies with 5 stars
+
+The query identifies users who assigned the maximum rating to more than 50 distinct movies.
+
+The ratings are filtered before aggregation. The `count(DISTINCT m)` function calculates the number of unique movies rated with five stars by each user.
+
+![Top raters](screenshots/10_query2_top_raters.png)
+
+### 3.3. Common favorite movies
+
+The query finds movies that both users with IDs 1 and 2 rated at least 4.
+
+The graph pattern connects two users through a shared movie node:
+
+```text
+(User 1)-[:RATED]->(Movie)<-[:RATED]-(User 2)
+```
+
+This approach demonstrates how graph databases naturally represent shared interests without explicitly joining multiple copies of a ratings table.
+
+![Common favorite movies](screenshots/11_query3_common_movies.png)
+
+### 3.4. Genre rating statistics
+
+The query calculates the average rating, total number of ratings, and number of distinct rated movies for each genre.
+
+The aggregation follows the graph pattern:
+
+```text
+(User)-[:RATED]->(Movie)-[:HAS_GENRE]->(Genre)
+```
+
+The average rating is calculated across
